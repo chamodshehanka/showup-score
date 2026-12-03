@@ -100,7 +100,8 @@ const MCP_RAW = `curl -X POST ${BASE}/api/mcp \\
 const APPHOSTING = `# one-time setup
 firebase init apphosting
 firebase apphosting:secrets:set showup-hash-secret     # paste: openssl rand -hex 32
-firebase apphosting:secrets:set showup-api-keys        # k_colombo_xxx:gdg-colombo,k_kandy_xxx:gdg-kandy
+npm run keygen -- gdg-colombo                          # prints the key once, plus its sha256 entry
+firebase apphosting:secrets:set showup-api-keys        # sha256:<hex>:gdg-colombo,sha256:<hex>:gdg-kandy
 
 # every push to main deploys; or deploy now
 firebase deploy --only apphosting`;
@@ -108,7 +109,7 @@ firebase deploy --only apphosting`;
 const DOCKER = `docker build -t showupscore .
 docker run -p 3000:3000 \\
   -e SHOWUP_HASH_SECRET="$(openssl rand -hex 32)" \\
-  -e SHOWUP_API_KEYS="k_colombo_xxxxxxxxxxxxxxxx:gdg-colombo,k_kandy_xxxxxxxxxxxxxxxx:gdg-kandy" \\
+  -e SHOWUP_API_KEYS="sha256:<hex>:gdg-colombo,sha256:<hex>:gdg-kandy" \\
   -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/sa.json -v "$PWD/secrets:/secrets:ro" \\
   showupscore`;
 
@@ -295,6 +296,7 @@ export default function Home() {
                     <tr><td><code>400</code></td><td>Malformed JSON, unknown fields, bad date or outcome, or more than 1,000 applicants.</td></tr>
                     <tr><td><code>401</code></td><td>Missing or unknown API key.</td></tr>
                     <tr><td><code>422</code></td><td>No usable email, phone or NIC in the request.</td></tr>
+                    <tr><td><code>429</code></td><td>Rate limit for this key reached. Wait for <code>Retry-After</code> seconds.</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -346,9 +348,11 @@ export default function Home() {
                   <thead><tr><th>Variable</th><th>Purpose</th></tr></thead>
                   <tbody>
                     <tr><td><code>SHOWUP_HASH_SECRET</code></td><td>Required, 16+ characters. Keys the identifier hashes. Keep it in a secret manager, never in the database. Changing it orphans existing history.</td></tr>
-                    <tr><td><code>SHOWUP_API_KEYS</code></td><td>Required. Comma-separated <code>key:community</code> pairs. One key per community keeps data isolated.</td></tr>
+                    <tr><td><code>SHOWUP_API_KEYS</code></td><td>Required. Comma-separated entries, one per community. Use hashed <code>sha256:&lt;hex&gt;:community</code> entries from <code>npm run keygen</code> so the server never holds a usable key. Raw <code>key:community</code> works for local development.</td></tr>
                     <tr><td><code>SHOWUP_STORE</code></td><td>Optional, default <code>firestore</code>. Use <code>memory</code> for local development.</td></tr>
                     <tr><td><code>SHOWUP_HALF_LIFE_DAYS</code></td><td>Optional, default 365. How quickly old events fade.</td></tr>
+                    <tr><td><code>SHOWUP_RATE_REQUESTS_PER_MIN</code></td><td>Optional, default 120. Requests per key per minute, then <code>429</code>.</td></tr>
+                    <tr><td><code>SHOWUP_RATE_ROWS_PER_HOUR</code></td><td>Optional, default 20000. People scored or recorded per key per hour. Limits what a leaked key can probe.</td></tr>
                     <tr><td><code>NEXT_PUBLIC_SITE_URL</code></td><td>Optional. Base URL shown in these docs.</td></tr>
                   </tbody>
                 </table>

@@ -1,0 +1,19 @@
+# Firebase App Hosting configuration.
+# Create the secrets once:
+#   firebase apphosting:secrets:set showup-hash-secret   (value: openssl rand -hex 32)
+#   firebase apphosting:secrets:set showup-api-keys      (value: sha256:<hex>:gdg-colombo,... from npm run keygen)
+
+runConfig:
+  minInstances: 0
+  maxInstances: 4
+  concurrency: 80
+
+env:
+  - variable: SHOWUP_HASH_SECRET
+    secret: showup-hash-secret
+  - variable: SHOWUP_API_KEYS
+    secret: showup-api-keys
+  - variable: SHOWUP_STORE
+    value: firestore
+  - variable: SHOWUP_HALF_LIFE_DAYS
+    value: "365"

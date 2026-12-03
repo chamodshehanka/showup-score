@@ -10,7 +10,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "import": "tsx scripts/import.ts",
-    "test:emulator": "firebase emulators:exec --only firestore --project demo-showup \"vitest run lib/store\""
+    "test:emulator": "firebase emulators:exec --only firestore --project demo-showup \"vitest run lib/store\"",
+    "keygen": "tsx scripts/keygen.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -34,5 +35,8 @@
     "esbuild@0.28.2": true,
     "protobufjs@7.6.6": true,
     "@firebase/util@1.15.3": true
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
