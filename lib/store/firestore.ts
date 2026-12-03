@@ -1,0 +1,146 @@
+import { randomUUID } from "node:crypto";
+import { getApps, initializeApp } from "firebase-admin/app";
+import { getFirestore, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
+import {
+  assertCommunity, mergeEvents, unique,
+  type AttendanceRecord, type EventMap, type LookupResult, type RecordResult, type Store,
+} from "./types";
+
+// Firestore layout, everything under the community so isolation is structural:
+//   communities/{c}/ids/{hash}        { personId }
+//   communities/{c}/people/{personId} { createdAt, hashes[], events{eventId: {outcome, eventDate, updatedAt}} }
+// Writes run in transactions so concurrent imports cannot split or lose a person.
+
+interface IdDoc { personId: string }
+interface PersonDoc { createdAt: number; hashes: string[]; events: EventMap }
+
+const READ_CHUNK = 300;
+
+function db(): Firestore {
+  const app = getApps()[0] ?? initializeApp(
+    process.env.FIRESTORE_EMULATOR_HOST
+      ? { projectId: process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "demo-showup" }
+      : undefined,
+  );
+  return getFirestore(app);
+}
+
+export class FirestoreStore implements Store {
+  private readonly fs: Firestore;
+
+  constructor(fs: Firestore = db()) {
+    this.fs = fs;
+  }
+
+  private idRef(c: string, hash: string): DocumentReference {
+    return this.fs.collection("communities").doc(c).collection("ids").doc(hash);
+  }
+
+  private personRef(c: string, id: string): DocumentReference {
+    return this.fs.collection("communities").doc(c).collection("people").doc(id);
+  }
+
+  private async getAll(refs: DocumentReference[], tx?: Transaction) {
+    if (refs.length === 0) return [];
+    if (tx) return tx.getAll(...refs);
+    const out = [];
+    for (let i = 0; i < refs.length; i += READ_CHUNK) {
+      out.push(...(await this.fs.getAll(...refs.slice(i, i + READ_CHUNK))));
+    }
+    return out;
+  }
+
+  /** hash -> personId for every hash that is linked */
+  private async resolveIds(c: string, hashes: string[], tx?: Transaction): Promise<Map<string, string>> {
+    const snaps = await this.getAll(hashes.map((h) => this.idRef(c, h)), tx);
+    const map = new Map<string, string>();
+    snaps.forEach((s, i) => {
+      if (s.exists) map.set(hashes[i], (s.data() as IdDoc).personId);
+    });
+    return map;
+  }
+
+  private async loadPeople(c: string, pids: string[], tx?: Transaction): Promise<Map<string, PersonDoc>> {
+    const snaps = await this.getAll(pids.map((p) => this.personRef(c, p)), tx);
+    const map = new Map<string, PersonDoc>();
+    snaps.forEach((s, i) => {
+      if (s.exists) map.set(pids[i], s.data() as PersonDoc);
+    });
+    return map;
+  }
+
+  async lookup(community: string, hashes: string[]): Promise<LookupResult> {
+    return (await this.lookupMany(community, [hashes]))[0];
+  }
+
+  async lookupMany(community: string, hashSets: string[][]): Promise<LookupResult[]> {
+    assertCommunity(community);
+    const ids = await this.resolveIds(community, unique(hashSets.flat()));
+    const people = await this.loadPeople(community, unique(ids.values()));
+    return hashSets.map((hashes) => {
+      const pids = unique(hashes.map((h) => ids.get(h)).filter((p): p is string => !!p));
+      const found = pids.map((p) => people.get(p)).filter((p): p is PersonDoc => !!p);
+      const events = found.reduce<EventMap>((acc, p) => mergeEvents(acc, p.events ?? {}), {});
+      return { matched: found.length > 0, events };
+    });
+  }
+
+  async recordOutcome(community: string, hashes: string[], record: AttendanceRecord): Promise<RecordResult> {
+    assertCommunity(community);
+    const want = unique(hashes);
+    return this.fs.runTransaction(async (tx) => {
+      const ids = await this.resolveIds(community, want, tx);
+      const pids = unique(ids.values());
+      const people = await this.loadPeople(community, pids, tx);
+      const now = Date.now();
+      const ordered = [...people.entries()].sort(([a, pa], [b, pb]) => pa.createdAt - pb.createdAt || a.localeCompare(b));
+
+      const created = ordered.length === 0;
+      const survivorId = created ? randomUUID() : ordered[0][0];
+      const survivor: PersonDoc = created
+        ? { createdAt: now, hashes: [], events: {} }
+        : { ...ordered[0][1], hashes: [...(ordered[0][1].hashes ?? [])], events: { ...(ordered[0][1].events ?? {}) } };
+
+      for (const [loserId, loser] of ordered.slice(1)) {
+        survivor.events = mergeEvents(survivor.events, loser.events ?? {});
+        survivor.hashes.push(...(loser.hashes ?? []));
+        tx.delete(this.personRef(community, loserId));
+      }
+      survivor.hashes = unique([...survivor.hashes, ...want]);
+      const prev = survivor.events[record.eventId];
+      survivor.events[record.eventId] = {
+        outcome: record.outcome,
+        eventDate: record.eventDate,
+        updatedAt: Math.max(now, (prev?.updatedAt ?? 0) + 1),
+      };
+
+      tx.set(this.personRef(community, survivorId), survivor);
+      // Repoint every identifier that does not already point at the survivor,
+      // including the merged people's identifiers.
+      // We read the id docs for `want`; the survivor's other hashes already point at it.
+      const wanted = new Set(want);
+      const alreadyLinked = new Set(created ? [] : ordered[0][1].hashes ?? []);
+      for (const h of survivor.hashes) {
+        const linked = wanted.has(h) ? ids.get(h) === survivorId : alreadyLinked.has(h);
+        if (!linked) tx.set(this.idRef(community, h), { personId: survivorId } satisfies IdDoc);
+      }
+      return { created, merged: Math.max(0, ordered.length - 1) };
+    });
+  }
+
+  async forget(community: string, hashes: string[]): Promise<{ deleted: boolean }> {
+    assertCommunity(community);
+    const want = unique(hashes);
+    return this.fs.runTransaction(async (tx) => {
+      const ids = await this.resolveIds(community, want, tx);
+      const people = await this.loadPeople(community, unique(ids.values()), tx);
+      const toDelete = new Set(want.filter((h) => ids.has(h)));
+      for (const [pid, p] of people) {
+        for (const h of p.hashes ?? []) toDelete.add(h);
+        tx.delete(this.personRef(community, pid));
+      }
+      for (const h of toDelete) tx.delete(this.idRef(community, h));
+      return { deleted: people.size > 0 };
+    });
+  }
+}
