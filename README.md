@@ -91,9 +91,7 @@ npm run dev                  # http://localhost:3000
 
 ## Roadmap
 
-- `npm run import` to load past events from CSV exports (Bevy, Google Forms).
-- MCP server at `/api/mcp` so organizers can score and record through an agent.
-- Retention job, and an export endpoint for access requests.
+Planned work is tracked as GitHub milestones: launch, PDPA readiness, imports and integrations (Bevy, Google Sheets, MCP), then an organizer dashboard. See [ROADMAP.md](ROADMAP.md).
 
 ## License
 
