@@ -1,0 +1,24 @@
+name: PDPA
+
+# Flags personal-data handling issues under Sri Lanka's PDPA No. 9 of 2022
+# in the lines each push or pull request adds. Same rules as the pre-push hook.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pdpa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: Thulaa123/sri-lanka-pdpa-skill@v0
+        with:
+          fail-on: error

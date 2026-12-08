@@ -29,7 +29,7 @@ jobs:
       - run: npm run build
       - name: No em dashes in copy or docs
         run: |
-          if grep -rn --exclude-dir=node_modules --exclude-dir=.next --exclude-dir=.git --exclude=package-lock.json $'\u2014' .; then
+          if grep -rn --exclude-dir=node_modules --exclude-dir=.next --exclude-dir=.git --exclude-dir=.agents --exclude=package-lock.json $'\u2014' .; then
             echo "Replace em dashes with commas, colons or full stops."; exit 1
           fi
 
