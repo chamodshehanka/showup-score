@@ -1,0 +1,100 @@
+# ShowUp Score
+
+An open-source attendance score for community events. When seats are limited, organizers can see who reliably shows up, who releases their seat in advance, and who tends not to come, then decide with a person in the loop.
+
+Website and API docs: https://chamodshehanka.github.io/showup-score/
+
+[![CI](https://github.com/chamodshehanka/showup-score/actions/workflows/ci.yml/badge.svg)](https://github.com/chamodshehanka/showup-score/actions/workflows/ci.yml)
+[![PDPA](https://github.com/chamodshehanka/showup-score/actions/workflows/pdpa.yml/badge.svg)](https://github.com/chamodshehanka/showup-score/actions/workflows/pdpa.yml)
+
+## How the score works
+
+Every past event where a person was selected counts as either `attended` or `no_show`, weighted by age so old events fade:
+
+```
+w     = 0.5 ^ (age_days / half_life)            # half_life defaults to 365 days
+score = (sum attended*w + 1) / (sum selected*w + 2)
+```
+
+- New people start at 0.5 and get the `new` tier, so first-time applicants are not disadvantaged.
+- `released_seat` (giving a seat back in advance) is recorded but never counts against anyone.
+- Tiers: `reliable` at 0.75 and above, `ok` at 0.5 and above, `risky` below that, but only after 2 or more selections.
+- Confidence: `low` under 2 selections, `medium` 2 to 4, `high` 5 or more.
+
+The formula lives in [`lib/score.ts`](lib/score.ts) and is shared by the API and the website demo.
+
+## API
+
+All endpoints take JSON over `POST` with `Authorization: Bearer <community key>`. Identify a person with any of `email`, `phone` or `nic` (Sri Lankan NIC, old or new format).
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/v1/score` | Score one applicant. |
+| `POST /api/v1/score/batch` | Score up to 1000 applicants, joined back by your own `ref`. |
+| `POST /api/v1/attendance` | Record one outcome: `attended`, `no_show` or `released_seat`. |
+| `POST /api/v1/attendance/batch` | Record up to 1000 outcomes. |
+| `POST /api/v1/forget` | Delete a person and every linked identifier. |
+| `GET /api/healthz` | Health check. |
+
+```bash
+curl -X POST https://your-host/api/v1/score \
+  -H "Authorization: Bearer $SHOWUP_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email": "nimal@example.com"}'
+```
+
+Each community key sees only its own community's history. Full request and response examples are on the website.
+
+## Privacy
+
+- Emails, phones and NICs are normalised and stored only as HMAC-SHA256 hashes keyed by `SHOWUP_HASH_SECRET`. These are pseudonymised, so they are still personal data.
+- Logs record the key id, route, row count and status, never identifiers.
+- Firestore rules deny all client access. Only the server reads or writes.
+- The project follows Sri Lanka's Personal Data Protection Act No. 9 of 2022 as engineering guidance: the [PDPA skill](https://github.com/Thulaa123/sri-lanka-pdpa-skill) is installed in `.agents/skills/`, and every push and pull request is checked by a pre-push hook and the `PDPA` workflow.
+
+Organizers running it are responsible for telling attendees (a ready-made registration notice is on the website), keeping a person in the loop for seat decisions, and honouring deletion requests. See [SECURITY.md](SECURITY.md) for how data is protected and how to report a vulnerability.
+
+## Run locally
+
+Requires Node.js 22 or later.
+
+```bash
+npm ci
+cp .env.example .env.local   # uses the in-memory store
+npm run dev                  # http://localhost:3000
+```
+
+| Command | What it does |
+|---|---|
+| `npm test` | Unit and API tests. |
+| `npm run typecheck` | TypeScript check. |
+| `npm run test:emulator` | Store tests against the Firestore emulator (needs the Firebase CLI and Java). |
+| `npm run keygen -- <community>` | Create a community API key and its hashed entry for `SHOWUP_API_KEYS`. |
+
+### Configuration
+
+| Variable | Purpose |
+|---|---|
+| `SHOWUP_HASH_SECRET` | Required, 16+ characters. Keys the identifier hashes. Changing it orphans existing history. |
+| `SHOWUP_API_KEYS` | Required. Comma-separated `sha256:<hex>:community` entries from `npm run keygen`. |
+| `SHOWUP_STORE` | `firestore` (default) or `memory`. |
+| `SHOWUP_HALF_LIFE_DAYS` | Default 365. |
+| `SHOWUP_RATE_REQUESTS_PER_MIN` | Default 120 per key. |
+| `SHOWUP_RATE_ROWS_PER_HOUR` | Default 20000 per key. |
+| `SHOWUP_AUDIT_LOG` | `off` disables the audit log. |
+| `NEXT_PUBLIC_SITE_URL` | Base URL shown in the docs. |
+
+## Deploy
+
+- **API:** Firebase App Hosting with [`apphosting.yaml`](apphosting.yaml), or the [`Dockerfile`](Dockerfile) anywhere that runs containers. Choose a region close to your users and note that storing data outside Sri Lanka is a cross-border transfer under the PDPA.
+- **Website:** GitHub Pages builds a static export on every push to `main` ([`pages.yml`](.github/workflows/pages.yml)). Set the `SHOWUP_API_URL` repository variable so the examples point at your API.
+
+## Roadmap
+
+- `npm run import` to load past events from CSV exports (Bevy, Google Forms).
+- MCP server at `/api/mcp` so organizers can score and record through an agent.
+- Retention job, and an export endpoint for access requests.
+
+## License
+
+[MIT](LICENSE)
