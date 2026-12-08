@@ -95,8 +95,10 @@ export async function recordAttendance(store: Store, community: string, input: A
 
 const CONCURRENCY = 8;
 
+export type AttendanceRowResult = { index: number; ref?: string; error?: string; [k: string]: unknown };
+
 export async function recordAttendanceBatch(store: Store, community: string, records: (AttendanceInput & { ref?: string })[]) {
-  const results: object[] = new Array(records.length);
+  const results: AttendanceRowResult[] = new Array(records.length);
   let recorded = 0;
   let failed = 0;
   let next = 0;

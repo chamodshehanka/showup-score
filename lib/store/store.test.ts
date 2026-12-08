@@ -136,6 +136,35 @@ function suite(name: string, make: () => Promise<Store>) {
       expect((await s.recordOutcome(c, A_PHONE, ev("e9"))).created).toBe(true);
     });
 
+    it("summarises outcomes per event, newest first", async () => {
+      const s = await make();
+      const c = community();
+      await s.recordOutcome(c, A_EMAIL, ev("e1", "attended", "2026-01-10"));
+      await s.recordOutcome(c, B_EMAIL, ev("e1", "no_show", "2026-01-10"));
+      await s.recordOutcome(c, A_EMAIL, ev("e2", "released_seat", "2026-03-01"));
+      expect(await s.summary(c)).toEqual({
+        people: 2,
+        events: [
+          { eventId: "e2", eventDate: "2026-03-01", attended: 0, no_show: 0, released_seat: 1 },
+          { eventId: "e1", eventDate: "2026-01-10", attended: 1, no_show: 1, released_seat: 0 },
+        ],
+      });
+      expect(await s.summary(community())).toEqual({ people: 0, events: [] });
+    });
+
+    it("logs and updates data requests per community", async () => {
+      const s = await make();
+      const c = community();
+      const a = await s.addRequest(c, { kind: "access", receivedOn: "2026-12-01", dueOn: "2026-12-30", note: "ticket 12", createdBy: "abc" });
+      const b = await s.addRequest(c, { kind: "deletion", receivedOn: "2026-12-02", dueOn: "2026-12-31", note: "", createdBy: "abc" });
+      expect(a).toMatchObject({ kind: "access", status: "open", note: "ticket 12" });
+      expect((await s.listRequests(c)).map((r) => r.id)).toEqual([b.id, a.id]);
+      expect(await s.updateRequest(c, a.id, { status: "done", closedOn: "2026-12-05" })).toMatchObject({ id: a.id, status: "done", closedOn: "2026-12-05", kind: "access" });
+      expect((await s.listRequests(c)).find((r) => r.id === a.id)?.status).toBe("done");
+      expect(await s.updateRequest(community(), a.id, { status: "done" })).toBeNull();
+      expect(await s.listRequests(community())).toEqual([]);
+    });
+
     it("rejects malformed community ids", async () => {
       const s = await make();
       await expect(s.lookup("../other", A_EMAIL)).rejects.toThrow(/community/);

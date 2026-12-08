@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
-  assertCommunity, dropBefore, mergeEvents, unique,
-  type AttendanceRecord, type EventMap, type LookupResult, type PurgeResult, type RecordResult, type Store,
+  addToSummary, assertCommunity, dropBefore, mergeEvents, sortSummary, unique,
+  type AttendanceRecord, type CommunitySummary, type DataRequest, type DataRequestPatch, type EventMap, type EventSummary,
+  type LookupResult, type NewDataRequest, type PurgeResult, type RecordResult, type Store,
 } from "./types";
 
 // In-process store for tests and local development (SHOWUP_STORE=memory).
@@ -17,6 +18,7 @@ interface Person {
 interface Community {
   ids: Map<string, string>;
   people: Map<string, Person>;
+  requests: Map<string, DataRequest>;
 }
 
 export class MemoryStore implements Store {
@@ -33,7 +35,7 @@ export class MemoryStore implements Store {
     assertCommunity(c);
     let com = this.communities.get(c);
     if (!com) {
-      com = { ids: new Map(), people: new Map() };
+      com = { ids: new Map(), people: new Map(), requests: new Map() };
       this.communities.set(c, com);
     }
     return com;
@@ -104,5 +106,32 @@ export class MemoryStore implements Store {
       }
     }
     return out;
+  }
+
+  async summary(community: string): Promise<CommunitySummary> {
+    const com = this.community(community);
+    const byEvent = new Map<string, EventSummary>();
+    for (const p of com.people.values()) addToSummary(byEvent, p.events);
+    return { people: com.people.size, events: sortSummary(byEvent) };
+  }
+
+  async listRequests(community: string): Promise<DataRequest[]> {
+    const com = this.community(community);
+    return [...com.requests.values()].sort((a, b) => b.createdAt - a.createdAt).map((r) => ({ ...r }));
+  }
+
+  async addRequest(community: string, request: NewDataRequest): Promise<DataRequest> {
+    const com = this.community(community);
+    const r: DataRequest = { ...request, id: randomUUID(), status: "open", createdAt: this.now() };
+    com.requests.set(r.id, r);
+    return { ...r };
+  }
+
+  async updateRequest(community: string, id: string, patch: DataRequestPatch): Promise<DataRequest | null> {
+    const com = this.community(community);
+    const r = com.requests.get(id);
+    if (!r) return null;
+    Object.assign(r, patch);
+    return { ...r };
   }
 }

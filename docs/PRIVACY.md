@@ -35,6 +35,8 @@ The score must never decide on its own who gets a seat. Use the tier to sort a l
 | Email, phone, NIC | HMAC-SHA256 hashes keyed by `SHOWUP_HASH_SECRET` (pseudonymised, still personal data) | Firestore, `communities/{chapter}/ids` | The server only (Firestore rules deny all clients) | Until the person has no events left |
 | Event id, date, outcome | Plain values | Firestore, `communities/{chapter}/people` | The server only | `SHOWUP_RETENTION_DAYS`, default 3 years |
 | Audit log | Key id, route, row count, status. No identifiers | Cloud Logging | Project owners | Cloud Logging retention (default 30 days) |
+| Organizer emails | Plain, in the `showup-admins` secret; Google account in Firebase Auth | Secret Manager, Firebase Auth | Maintainers | Until the organizer is removed |
+| Request log | Type, dates, status, organizer's note, organizer digest. No identifiers | Firestore, `communities/{chapter}/requests` | The server only | Until deleted by the chapter |
 | Raw CSVs and sheets | Readable personal data | The organizer's own computer or Google Drive | The chapter | The chapter's own policy. Delete exports after importing |
 
 **Cross-border transfer (s.26).** There is no Google Cloud region in Sri Lanka, so data stored in Firestore leaves the country. Choose a nearby region (`asia-south1` Mumbai or `asia-southeast1` Singapore), name it in the notice, and record your transfer basis (consent, or contractual safeguards through Google Cloud's data processing terms).

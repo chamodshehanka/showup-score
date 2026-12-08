@@ -55,6 +55,18 @@ claude mcp add --transport http showupscore https://your-host/api/mcp \
   --header "Authorization: Bearer $SHOWUP_API_KEY"
 ```
 
+### Organizer dashboard
+
+`/dashboard` on the API host. Organizers sign in with Google; only accounts listed in `SHOWUP_ADMINS` get in, and only to their own communities. It can:
+
+- show each event's attended, no-show and released counts,
+- score an applicant CSV and download it with tiers,
+- record an event from one or two CSV exports (Bevy or Google Forms),
+- log access, correction and deletion requests with their 21-working-day due date, and export or delete a person's record,
+- list the community's key ids.
+
+CSV files are parsed in the browser; only email, phone, NIC and outcomes reach the server.
+
 ### Integrations
 
 - [Google Sheets script](integrations/google-sheets/README.md): score and record attendance from a sheet menu.
@@ -85,6 +97,7 @@ npm run dev                  # http://localhost:3000
 |---|---|
 | `npm test` | Unit and API tests. |
 | `npm run typecheck` | TypeScript check. |
+| `npm run dev:emulators` | Auth and Firestore emulators for trying the dashboard locally (see `.env.example`). |
 | `npm run test:emulator` | Store tests against the Firestore emulator (needs the Firebase CLI and Java). |
 | `npm run keygen -- <community>` | Create a community API key and its hashed entry for `SHOWUP_API_KEYS`. |
 | `npm run import -- --help` | Import an event's attendance from CSV (Bevy, Google Forms or any sheet). See [docs/integrations/bevy.md](docs/integrations/bevy.md). |
@@ -103,10 +116,13 @@ npm run dev                  # http://localhost:3000
 | `SHOWUP_RATE_ROWS_PER_HOUR` | Default 20000 per key. |
 | `SHOWUP_AUDIT_LOG` | `off` disables the audit log. |
 | `NEXT_PUBLIC_SITE_URL` | Base URL shown in the docs. |
+| `SHOWUP_ADMINS` | Dashboard organizers: `email:community` pairs, comma-separated. |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | Firebase web app config for Google sign-in. Public by design. |
 
 ## Deploy
 
 - **API:** Firebase App Hosting with [`apphosting.yaml`](apphosting.yaml), or the [`Dockerfile`](Dockerfile) anywhere that runs containers. Choose a region close to your users and note that storing data outside Sri Lanka is a cross-border transfer under the PDPA.
+- **Dashboard:** in the Firebase console enable **Authentication > Google**, add your API host to the authorised domains, register a web app and put its config in `apphosting.yaml`, then set the `showup-admins` secret.
 - **Retention:** set the `SHOWUP_CRON_SECRET` repository secret (same value as the server's) and the `SHOWUP_API_URL` variable; the `Retention` workflow then runs daily.
 - **Website:** GitHub Pages builds a static export on every push to `main` ([`pages.yml`](.github/workflows/pages.yml)). Set the `SHOWUP_API_URL` repository variable so the examples point at your API.
 

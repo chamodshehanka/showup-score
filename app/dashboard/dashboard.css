@@ -1,0 +1,51 @@
+/* Organizer dashboard. Reuses the site's tokens, so light and dark themes follow. */
+
+.dash { min-height: 100vh; padding-bottom: 64px; }
+.dash h1 { font-size: clamp(32px, 5vw, 48px); margin: 8px 0 12px; }
+.dash h2 { font-size: 26px; margin: 36px 0 14px; }
+.dash h3 { margin: 0 0 6px; }
+
+.dash-top { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; padding-top: 22px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.dash-who { display: flex; flex-direction: column; gap: 2px; }
+.dash-who strong { font: 800 22px var(--display); letter-spacing: .02em; }
+.dash-switch { display: flex; gap: 10px; font-size: 14px; }
+.dash-tabs { display: flex; flex-wrap: wrap; gap: 6px 18px; flex: 1; }
+.dash-tabs a { color: var(--ink); text-decoration: none; font-weight: 600; }
+.dash-tabs a:hover { text-decoration: underline; }
+.dash-signout { margin-left: auto; }
+.dash-main { padding-top: 18px; }
+.dash-signin { padding-top: 12vh; max-width: 560px; }
+
+.dash-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 18px 0 8px; }
+.dash-stats .panel { padding: 18px 20px; }
+.dash-num { font: 800 38px/1.1 var(--display); margin-top: 6px; font-variant-numeric: tabular-nums; }
+
+.dash-note { color: var(--muted); font-size: 14px; }
+.dash-error { color: var(--bad); font-weight: 600; }
+.dash-ok { color: var(--good); font-weight: 600; }
+.dash-overdue { color: var(--bad); font-weight: 700; }
+
+.dash-tool { display: grid; gap: 18px; margin-top: 14px; }
+.dash-form { display: grid; gap: 14px; align-content: start; }
+.dash-form label { display: grid; gap: 6px; font-weight: 600; font-size: 15px; }
+.dash-form input:not([type="radio"]):not([type="checkbox"]), .dash-form select {
+  font: 400 15px var(--body); color: var(--ink); background: var(--paper);
+  border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; width: 100%; max-width: 100%;
+}
+.dash-form input[type="file"] { padding: 8px; }
+.dash-radio { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.dash-radio legend { font-weight: 600; margin-bottom: 6px; }
+.dash-radio label, .dash-check { display: flex !important; gap: 10px; align-items: flex-start; font-weight: 400 !important; }
+.dash-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.dash-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.dash-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.dash-actions { display: flex; gap: 8px; white-space: nowrap; }
+.dash-actions .btn { padding: 6px 12px; font-size: 13px; }
+.dash .btn[disabled] { opacity: .5; cursor: not-allowed; }
+.dash-danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+.dash details summary { cursor: pointer; font-weight: 600; }
+
+@media (max-width: 760px) {
+  .dash-cols, .dash-pair { grid-template-columns: 1fr; }
+  .dash-signout { margin-left: 0; }
+}

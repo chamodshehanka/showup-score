@@ -10,6 +10,8 @@ import { computeScore, DEFAULT_HALF_LIFE_DAYS, type HistoryEntry } from "@/lib/s
 
 const BASE = (process.env.NEXT_PUBLIC_SITE_URL || "https://showup.example.org").replace(/\/$/, "");
 const REPO = "https://github.com/chamodshehanka/showup-score";
+// The dashboard lives on the API host. The GitHub Pages copy links there only once it is known.
+const DASHBOARD = process.env.NEXT_PUBLIC_SITE_URL ? `${BASE}/dashboard` : process.env.GITHUB_PAGES === "1" ? null : "/dashboard";
 const HALF_LIFE = Number(process.env.SHOWUP_HALF_LIFE_DAYS) || DEFAULT_HALF_LIFE_DAYS;
 
 // The example shown in the hero stub and the API docs is computed, not typed,
@@ -157,6 +159,7 @@ export default function Home() {
               <li><a href="#api">API</a></li>
               <li><a href="#mcp">MCP</a></li>
               <li><a href="#communities">Communities</a></li>
+              {DASHBOARD && <li><a href={DASHBOARD}>Dashboard</a></li>}
             </ul>
             <ThemeToggle />
           </div>

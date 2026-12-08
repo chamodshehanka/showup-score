@@ -12,9 +12,12 @@
     "typecheck": "tsc --noEmit",
     "import": "tsx scripts/import.ts",
     "test:emulator": "firebase emulators:exec --only firestore --project demo-showup \"vitest run lib/store\"",
+    "dev:emulators": "firebase emulators:start --only auth,firestore --project demo-showup",
     "keygen": "tsx scripts/keygen.ts"
   },
   "dependencies": {
+    "@firebase/app": "^0.16.7",
+    "@firebase/auth": "^1.13.11",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "firebase-admin": "^14.5.1",
     "next": "^16.5.0",
