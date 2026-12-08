@@ -27,7 +27,9 @@ const attendanceFields = {
 };
 
 export const scoreRequest = z.strictObject(identifierFields);
-export const forgetRequest = z.strictObject(identifierFields);
+/** One person, for access (export) and deletion (forget) requests. */
+export const personRequest = z.strictObject(identifierFields);
+export const forgetRequest = personRequest;
 export const attendanceRequest = z.strictObject(attendanceFields);
 
 export const scoreBatchRequest = z.strictObject({

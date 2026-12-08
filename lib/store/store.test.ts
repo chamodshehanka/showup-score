@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { identify } from "@/lib/identity";
 import { MemoryStore } from "./memory";
-import { mergeEvents, type Store } from "./types";
+import { dropBefore, mergeEvents, type Store } from "./types";
 
 // Shared behaviour suite. Runs on the memory store always, and on Firestore
 // when FIRESTORE_EMULATOR_HOST is set (npm run test:emulator).
@@ -120,6 +120,22 @@ function suite(name: string, make: () => Promise<Store>) {
       }
     });
 
+    it("purges expired events and people left with none", async () => {
+      const s = await make();
+      const c = community();
+      // dates far in the past so a shared emulator holds nothing else this old
+      await s.recordOutcome(c, [...A_EMAIL, ...A_PHONE], ev("old1", "no_show", "1990-01-01"));
+      await s.recordOutcome(c, B_EMAIL, ev("old2", "attended", "1990-02-01"));
+      await s.recordOutcome(c, B_EMAIL, ev("new1", "attended", "2026-01-01"));
+      const r = await s.purgeBefore("1990-06-01");
+      expect(r.events).toBeGreaterThanOrEqual(2);
+      expect(r.people).toBeGreaterThanOrEqual(1);
+      for (const h of [A_EMAIL, A_PHONE]) expect((await s.lookup(c, h)).matched).toBe(false);
+      expect(Object.keys((await s.lookup(c, B_EMAIL)).events)).toEqual(["new1"]);
+      // a purged identifier starts fresh
+      expect((await s.recordOutcome(c, A_PHONE, ev("e9"))).created).toBe(true);
+    });
+
     it("rejects malformed community ids", async () => {
       const s = await make();
       await expect(s.lookup("../other", A_EMAIL)).rejects.toThrow(/community/);
@@ -143,5 +159,13 @@ describe("mergeEvents", () => {
     const b = { x: { outcome: "attended" as const, eventDate: "2026-01-01", updatedAt: 5 }, y: { outcome: "attended" as const, eventDate: "2026-01-02", updatedAt: 1 } };
     expect(mergeEvents(a, b)).toEqual({ x: a.x, y: b.y });
     expect(mergeEvents(a, { x: { ...b.x, updatedAt: 6 } }).x.outcome).toBe("attended");
+  });
+});
+
+describe("dropBefore", () => {
+  it("keeps events on or after the cutoff", () => {
+    const e = (d: string) => ({ outcome: "attended" as const, eventDate: d, updatedAt: 1 });
+    expect(dropBefore({ a: e("2020-01-01"), b: e("2023-12-09"), c: e("2024-01-01") }, "2023-12-09"))
+      .toEqual({ kept: { b: e("2023-12-09"), c: e("2024-01-01") }, dropped: 1 });
   });
 });

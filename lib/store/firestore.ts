@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { getApps, initializeApp } from "firebase-admin/app";
-import { getFirestore, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
+import { FieldPath, getFirestore, type DocumentReference, type Firestore, type QueryDocumentSnapshot, type Transaction } from "firebase-admin/firestore";
 import {
-  assertCommunity, mergeEvents, unique,
-  type AttendanceRecord, type EventMap, type LookupResult, type RecordResult, type Store,
+  assertCommunity, dropBefore, mergeEvents, unique,
+  type AttendanceRecord, type EventMap, type LookupResult, type PurgeResult, type RecordResult, type Store,
 } from "./types";
 
 // Firestore layout, everything under the community so isolation is structural:
@@ -15,6 +15,7 @@ interface IdDoc { personId: string }
 interface PersonDoc { createdAt: number; hashes: string[]; events: EventMap }
 
 const READ_CHUNK = 300;
+const PURGE_PAGE = 300;
 
 function db(): Firestore {
   const app = getApps()[0] ?? initializeApp(
@@ -142,5 +143,48 @@ export class FirestoreStore implements Store {
       for (const h of toDelete) tx.delete(this.idRef(community, h));
       return { deleted: people.size > 0 };
     });
+  }
+
+  private purgePerson(community: string, ref: DocumentReference, cutoff: string): Promise<PurgeResult> {
+    return this.fs.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return { events: 0, people: 0 };
+      const person = snap.data() as PersonDoc;
+      const { kept, dropped } = dropBefore(person.events ?? {}, cutoff);
+      if (dropped === 0) return { events: 0, people: 0 };
+      if (Object.keys(kept).length > 0) {
+        tx.update(ref, { events: kept });
+        return { events: dropped, people: 0 };
+      }
+      tx.delete(ref);
+      for (const h of person.hashes ?? []) tx.delete(this.idRef(community, h));
+      return { events: dropped, people: 1 };
+    });
+  }
+
+  async purgeBefore(cutoff: string): Promise<PurgeResult> {
+    const out: PurgeResult = { events: 0, people: 0 };
+    // Events live in a map on each person, so Firestore TTL cannot expire them.
+    // Walk each community's people in pages (collection-scoped queries need no
+    // extra index) and fix the expired ones in a transaction each.
+    const communities = await this.fs.collection("communities").listDocuments();
+    for (const com of communities) {
+      let last: QueryDocumentSnapshot | undefined;
+      for (;;) {
+        let q = com.collection("people").orderBy(FieldPath.documentId()).limit(PURGE_PAGE);
+        if (last) q = q.startAfter(last);
+        const page = await q.get();
+        if (page.empty) break;
+        last = page.docs[page.docs.length - 1];
+        for (const doc of page.docs) {
+          if (dropBefore((doc.data() as PersonDoc).events ?? {}, cutoff).dropped === 0) continue;
+          const r = await this.purgePerson(com.id, doc.ref, cutoff);
+          out.events += r.events;
+          out.people += r.people;
+        }
+        if (page.size < PURGE_PAGE) break;
+      }
+    }
+    return out;
   }
 }

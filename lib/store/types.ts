@@ -40,6 +40,29 @@ export interface Store {
   recordOutcome(community: string, hashes: string[], record: AttendanceRecord): Promise<RecordResult>;
   /** Delete every matched person and all identifiers linked to them. */
   forget(community: string, hashes: string[]): Promise<{ deleted: boolean }>;
+  /**
+   * Retention: across every community, delete events dated before `cutoff`
+   * (YYYY-MM-DD). People left with no events are deleted with their identifiers.
+   */
+  purgeBefore(cutoff: string): Promise<PurgeResult>;
+}
+
+export interface PurgeResult {
+  /** events deleted */
+  events: number;
+  /** people deleted because nothing was left */
+  people: number;
+}
+
+/** Split an event map into the events kept and the number dropped. */
+export function dropBefore(events: EventMap, cutoff: string): { kept: EventMap; dropped: number } {
+  const kept: EventMap = {};
+  let dropped = 0;
+  for (const [id, ev] of Object.entries(events)) {
+    if (ev.eventDate < cutoff) dropped++;
+    else kept[id] = ev;
+  }
+  return { kept, dropped };
 }
 
 export const COMMUNITY_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;

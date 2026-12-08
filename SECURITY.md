@@ -21,4 +21,6 @@ Please use GitHub's private vulnerability reporting (Security tab, "Report a vul
 - Give the App Hosting service account only the `Cloud Datastore User` role, plus access to its own secrets.
 - Rotate a community's key if it is ever pasted into chat, a ticket or a log: create a new one with `npm run keygen`, replace the entry in `SHOWUP_API_KEYS`, redeploy.
 - Changing `SHOWUP_HASH_SECRET` orphans all existing history. Only do it if the secret leaked, and then re-import.
-- Honour deletion requests with `POST /api/v1/forget` or the `forget_person` MCP tool.
+- Honour access requests with `POST /api/v1/export` and deletion requests with `POST /api/v1/forget`, within 21 working days.
+- Records older than `SHOWUP_RETENTION_DAYS` (default 3 years) are deleted daily by the `Retention` workflow, which calls `POST /api/internal/retention` with `SHOWUP_CRON_SECRET`. Keep that secret in Secret Manager and as a GitHub secret only, and rotate it like a key.
+- See [docs/PRIVACY.md](docs/PRIVACY.md) for roles, lawful basis, the data map and breach steps.

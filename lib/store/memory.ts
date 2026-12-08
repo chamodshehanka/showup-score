@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
-  assertCommunity, mergeEvents, unique,
-  type AttendanceRecord, type EventMap, type LookupResult, type RecordResult, type Store,
+  assertCommunity, dropBefore, mergeEvents, unique,
+  type AttendanceRecord, type EventMap, type LookupResult, type PurgeResult, type RecordResult, type Store,
 } from "./types";
 
 // In-process store for tests and local development (SHOWUP_STORE=memory).
@@ -86,5 +86,23 @@ export class MemoryStore implements Store {
     }
     for (const h of hashes) com.ids.delete(h);
     return { deleted: people.length > 0 };
+  }
+
+  async purgeBefore(cutoff: string): Promise<PurgeResult> {
+    const out: PurgeResult = { events: 0, people: 0 };
+    for (const com of this.communities.values()) {
+      for (const p of [...com.people.values()]) {
+        const { kept, dropped } = dropBefore(p.events, cutoff);
+        if (dropped === 0) continue;
+        out.events += dropped;
+        p.events = kept;
+        if (Object.keys(kept).length === 0) {
+          for (const h of p.hashes) com.ids.delete(h);
+          com.people.delete(p.id);
+          out.people++;
+        }
+      }
+    }
+    return out;
   }
 }

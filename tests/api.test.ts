@@ -1,9 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { POST as score } from "@/app/api/v1/score/route";
 import { POST as scoreBatch } from "@/app/api/v1/score/batch/route";
 import { POST as attendance } from "@/app/api/v1/attendance/route";
 import { POST as attendanceBatch } from "@/app/api/v1/attendance/batch/route";
 import { POST as forget } from "@/app/api/v1/forget/route";
+import { POST as exportPerson } from "@/app/api/v1/export/route";
+import { POST as retention } from "@/app/api/internal/retention/route";
+import { cutoffDate } from "@/lib/retention";
+import { getStore } from "@/lib/store";
 import { parseApiKeys } from "@/lib/auth";
 
 // Route tests against the memory store. Identifiers are synthetic and never printed.
@@ -136,5 +140,80 @@ describe("flow", () => {
   it("forgets a person and all linked identifiers", async () => {
     expect((await call(forget, { email: email("a") })).body).toEqual({ deleted: true });
     expect((await call(score, { phone: "0779990001" })).body).toMatchObject({ matched: false, tier: "new" });
+  });
+});
+
+describe("retention", () => {
+  const CRON = "cron-secret-for-tests-0123456789abcdef";
+  const run = (key: string | null) => {
+    const headers: Record<string, string> = {};
+    if (key) headers.authorization = `Bearer ${key}`;
+    return retention(new Request("http://test/api/internal/retention", { method: "POST", headers }));
+  };
+
+  it("refuses to store events older than the retention period", async () => {
+    const r = await call(attendance, { email: email("r1"), event_id: "ancient", event_date: "2001-01-01", outcome: "no_show" });
+    expect(r.status).toBe(422);
+    expect(r.body).toMatchObject({ error: "outside_retention", kept_from: cutoffDate() });
+    const b = await call(attendanceBatch, { records: [{ email: email("r1"), event_id: "ancient", event_date: "2001-01-01", outcome: "no_show" }] });
+    expect(b.body.results[0]).toMatchObject({ error: "outside_retention" });
+  });
+
+  it("ignores expired events when scoring and deletes them when the job runs", async () => {
+    const c = "gdg-colombo";
+    const { identify } = await import("@/lib/identity");
+    const hashes = identify({ email: email("r2") }).hashes;
+    const store = await getStore();
+    await store.recordOutcome(c, hashes, { eventId: "old", eventDate: "2001-01-01", outcome: "no_show" });
+    await store.recordOutcome(c, hashes, { eventId: "recent", eventDate: "2026-11-01", outcome: "attended" });
+    expect((await call(score, { email: email("r2") })).body).toMatchObject({ selected: 1, attended: 1 });
+
+    vi.stubEnv("SHOWUP_CRON_SECRET", CRON);
+    try {
+      expect((await run(null)).status).toBe(401);
+      expect((await run(COLOMBO)).status).toBe(401);
+      const res = await run(CRON);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ cutoff: cutoffDate(), deleted_events: expect.any(Number) });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const exp = await call(exportPerson, { email: email("r2") });
+    expect(exp.body.events.map((e: { event_id: string }) => e.event_id)).toEqual(["recent"]);
+  });
+
+  it("is disabled when no cron secret is configured", async () => {
+    expect((await run("")).status).toBe(401);
+    expect((await run("anything-at-all-0123456789abcdef0123")).status).toBe(401);
+  });
+});
+
+describe("export", () => {
+  it("returns a person's events and score without identifiers", async () => {
+    const who = { email: email("x1"), phone: "0778880001" };
+    await call(attendance, { ...who, event_id: "ex-2", event_date: "2026-10-02", outcome: "no_show" });
+    await call(attendance, { ...who, event_id: "ex-1", event_date: "2026-10-01", outcome: "attended" });
+    const r = await call(exportPerson, { phone: "0778880001" });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({
+      matched: true,
+      events: [
+        { event_id: "ex-1", event_date: "2026-10-01", outcome: "attended" },
+        { event_id: "ex-2", event_date: "2026-10-02", outcome: "no_show" },
+      ],
+      score: expect.objectContaining({ selected: 2, attended: 1 }),
+      retention: { kept_from: cutoffDate() },
+    });
+    expect(JSON.stringify(r.body)).not.toContain("example.org");
+    expect(JSON.stringify(r.body)).not.toContain("0778880001");
+  });
+
+  it("is scoped to the caller's community", async () => {
+    expect((await call(exportPerson, { email: email("x1") }, KANDY)).body).toMatchObject({ matched: false, events: [] });
+  });
+
+  it("needs auth and a usable identifier", async () => {
+    expect((await call(exportPerson, { email: email("x1") }, null)).status).toBe(401);
+    expect((await call(exportPerson, { phone: "junk" })).status).toBe(422);
   });
 });

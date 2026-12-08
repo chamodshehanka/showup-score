@@ -33,6 +33,7 @@ All endpoints take JSON over `POST` with `Authorization: Bearer <community key>`
 | `POST /api/v1/score/batch` | Score up to 1000 applicants, joined back by your own `ref`. |
 | `POST /api/v1/attendance` | Record one outcome: `attended`, `no_show` or `released_seat`. |
 | `POST /api/v1/attendance/batch` | Record up to 1000 outcomes. |
+| `POST /api/v1/export` | Everything stored about one person, for access requests. |
 | `POST /api/v1/forget` | Delete a person and every linked identifier. |
 | `GET /api/healthz` | Health check. |
 
@@ -50,9 +51,10 @@ Each community key sees only its own community's history. Full request and respo
 - Emails, phones and NICs are normalised and stored only as HMAC-SHA256 hashes keyed by `SHOWUP_HASH_SECRET`. These are pseudonymised, so they are still personal data.
 - Logs record the key id, route, row count and status, never identifiers.
 - Firestore rules deny all client access. Only the server reads or writes.
+- Events older than `SHOWUP_RETENTION_DAYS` (default 3 years) are ignored, refused and deleted daily by the `Retention` workflow.
 - The project follows Sri Lanka's Personal Data Protection Act No. 9 of 2022 as engineering guidance: the [PDPA skill](https://github.com/Thulaa123/sri-lanka-pdpa-skill) is installed in `.agents/skills/`, and every push and pull request is checked by a pre-push hook and the `PDPA` workflow.
 
-Organizers running it are responsible for telling attendees (a ready-made registration notice is on the website), keeping a person in the loop for seat decisions, and honouring deletion requests. See [SECURITY.md](SECURITY.md) for how data is protected and how to report a vulnerability.
+Organizers running it are responsible for telling attendees (a ready-made registration notice is on the website), keeping a person in the loop for seat decisions, and answering access and deletion requests within 21 working days. [docs/PRIVACY.md](docs/PRIVACY.md) covers roles, lawful basis, under-16s, the data map and a short DPIA. See [SECURITY.md](SECURITY.md) for how data is protected and how to report a vulnerability.
 
 ## Run locally
 
@@ -79,6 +81,8 @@ npm run dev                  # http://localhost:3000
 | `SHOWUP_API_KEYS` | Required. Comma-separated `sha256:<hex>:community` entries from `npm run keygen`. |
 | `SHOWUP_STORE` | `firestore` (default) or `memory`. |
 | `SHOWUP_HALF_LIFE_DAYS` | Default 365. |
+| `SHOWUP_RETENTION_DAYS` | Default 1095 (three years). |
+| `SHOWUP_CRON_SECRET` | Required for the retention job. 32+ random characters, also set as a GitHub secret. |
 | `SHOWUP_RATE_REQUESTS_PER_MIN` | Default 120 per key. |
 | `SHOWUP_RATE_ROWS_PER_HOUR` | Default 20000 per key. |
 | `SHOWUP_AUDIT_LOG` | `off` disables the audit log. |
@@ -87,6 +91,7 @@ npm run dev                  # http://localhost:3000
 ## Deploy
 
 - **API:** Firebase App Hosting with [`apphosting.yaml`](apphosting.yaml), or the [`Dockerfile`](Dockerfile) anywhere that runs containers. Choose a region close to your users and note that storing data outside Sri Lanka is a cross-border transfer under the PDPA.
+- **Retention:** set the `SHOWUP_CRON_SECRET` repository secret (same value as the server's) and the `SHOWUP_API_URL` variable; the `Retention` workflow then runs daily.
 - **Website:** GitHub Pages builds a static export on every push to `main` ([`pages.yml`](.github/workflows/pages.yml)). Set the `SHOWUP_API_URL` repository variable so the examples point at your API.
 
 ## Roadmap

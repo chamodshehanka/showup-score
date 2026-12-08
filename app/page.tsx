@@ -5,6 +5,7 @@ import FormulaDemo from "@/components/FormulaDemo";
 import SeatMap from "@/components/SeatMap";
 import ThemeToggle from "@/components/ThemeToggle";
 import { hl } from "@/components/highlight";
+import { retentionDays } from "@/lib/retention";
 import { computeScore, DEFAULT_HALF_LIFE_DAYS, type HistoryEntry } from "@/lib/score";
 
 const BASE = (process.env.NEXT_PUBLIC_SITE_URL || "https://showup.example.org").replace(/\/$/, "");
@@ -23,8 +24,12 @@ const EXAMPLE_HISTORY: HistoryEntry[] = [
 ];
 const ex = computeScore(EXAMPLE_HISTORY, EX_NOW);
 
-const CONSENT =
-  "We record whether selected attendees check in at our events. When seats are limited, we use this attendance history to give priority to people who attend or release their seat in advance. First-time applicants are not disadvantaged. Your email, phone and NIC are stored only as one-way hashes, and you can ask us to delete your history at any time.";
+const RETENTION_YEARS = Math.round(retentionDays() / 365);
+const RETENTION_TEXT = RETENTION_YEARS === 1 ? "1 year" : `${RETENTION_YEARS} years`;
+
+// PDPA s.11: who is responsible, why, what is kept, how long, where, and the
+// person's rights. Organizers fill in the bracketed parts.
+const CONSENT = `[Chapter name] records whether people selected for our events check in. When seats are limited, we use this attendance history to give priority to people who attend or release their seat in advance. A person always makes the final decision, and first-time applicants are not disadvantaged. We keep your email, phone and NIC only as keyed hashes rather than readable text (they still count as personal data), together with each event's date and outcome. Records are deleted after ${RETENTION_TEXT}. The data is stored with Google Cloud in [region], outside Sri Lanka. You can ask for a copy of your record, a correction or its deletion at any time by contacting [contact email]. We reply within 21 working days.`;
 
 const SCORE_REQ = `curl -X POST ${BASE}/api/v1/score \\
   -H "Authorization: Bearer $SHOWUP_API_KEY" \\
@@ -63,6 +68,16 @@ const ATT_REQ = `{
   "event_id": "devfest-2026",
   "event_date": "2026-11-29",
   "outcome": "attended"     // attended | no_show | released_seat
+}`;
+
+const EXPORT_RES = `{
+  "matched": true,
+  "events": [
+    { "event_id": "devfest-2025", "event_date": "2025-11-29", "outcome": "attended" },
+    { "event_id": "io-extended-2026", "event_date": "2026-06-14", "outcome": "no_show" }
+  ],
+  "score": { "score": 0.5, "tier": "ok", ... },
+  "retention": { "kept_from": "2023-12-09" }   // older events are deleted
 }`;
 
 const MCP_CC = `claude mcp add --transport http showupscore ${BASE}/api/mcp \\
@@ -244,6 +259,7 @@ export default function Home() {
               <a href="#ep-score">POST /api/v1/score</a>
               <a href="#ep-batch">POST /api/v1/score/batch</a>
               <a href="#ep-att">POST /api/v1/attendance</a>
+              <a href="#ep-export">POST /api/v1/export</a>
               <a href="#ep-forget">POST /api/v1/forget</a>
               <span className="grp">Agents</span>
               <a href="#mcp">MCP server</a>
@@ -281,6 +297,16 @@ export default function Home() {
                 </div>
               </div>
 
+              <div className="endpoint" id="ep-export">
+                <div className="ep-head">
+                  <span className="verb">POST</span><span className="path">/api/v1/export</span>
+                  <span className="desc">Everything stored about one person in your community, for access requests: each event&apos;s id, date and outcome, plus their current score. Identifiers are never returned.</span>
+                </div>
+                <div className="ep-body">
+                  <CodeBox label="Response">{hl(EXPORT_RES)}</CodeBox>
+                </div>
+              </div>
+
               <div className="endpoint" id="ep-forget">
                 <div className="ep-head">
                   <span className="verb">POST</span><span className="path">/api/v1/forget</span>
@@ -295,7 +321,7 @@ export default function Home() {
                     <tr><td><code>200</code></td><td>OK. Unparseable identifiers are listed in <code>invalid_identifiers</code> while valid ones still count.</td></tr>
                     <tr><td><code>400</code></td><td>Malformed JSON, unknown fields, bad date or outcome, or more than 1,000 applicants.</td></tr>
                     <tr><td><code>401</code></td><td>Missing or unknown API key.</td></tr>
-                    <tr><td><code>422</code></td><td>No usable email, phone or NIC in the request.</td></tr>
+                    <tr><td><code>422</code></td><td>No usable email, phone or NIC in the request, or an <code>event_date</code> older than the retention period (<code>outside_retention</code>).</td></tr>
                     <tr><td><code>429</code></td><td>Rate limit for this key reached. Wait for <code>Retry-After</code> seconds.</td></tr>
                   </tbody>
                 </table>
@@ -351,6 +377,8 @@ export default function Home() {
                     <tr><td><code>SHOWUP_API_KEYS</code></td><td>Required. Comma-separated entries, one per community. Use hashed <code>sha256:&lt;hex&gt;:community</code> entries from <code>npm run keygen</code> so the server never holds a usable key. Raw <code>key:community</code> works for local development.</td></tr>
                     <tr><td><code>SHOWUP_STORE</code></td><td>Optional, default <code>firestore</code>. Use <code>memory</code> for local development.</td></tr>
                     <tr><td><code>SHOWUP_HALF_LIFE_DAYS</code></td><td>Optional, default 365. How quickly old events fade.</td></tr>
+                    <tr><td><code>SHOWUP_RETENTION_DAYS</code></td><td>Optional, default 1095 (three years). Older events are ignored when scoring, refused on import and deleted by the daily retention job.</td></tr>
+                    <tr><td><code>SHOWUP_CRON_SECRET</code></td><td>Required for the retention job. 32+ random characters, separate from community keys. Set the same value as the <code>SHOWUP_CRON_SECRET</code> GitHub secret.</td></tr>
                     <tr><td><code>SHOWUP_RATE_REQUESTS_PER_MIN</code></td><td>Optional, default 120. Requests per key per minute, then <code>429</code>.</td></tr>
                     <tr><td><code>SHOWUP_RATE_ROWS_PER_HOUR</code></td><td>Optional, default 20000. People scored or recorded per key per hour. Limits what a leaked key can probe.</td></tr>
                     <tr><td><code>NEXT_PUBLIC_SITE_URL</code></td><td>Optional. Base URL shown in these docs.</td></tr>
@@ -377,11 +405,12 @@ export default function Home() {
                 Run your own instance, or ask the maintainers for a community key on a shared one. Either way your attendance history stays separate. Before you switch it on:
               </p>
               <ul className="check">
-                <li><span><strong>Tell attendees.</strong> Add the notice on the right to your registration form, so scoring is done with consent.</span></li>
+                <li><span><strong>Tell attendees.</strong> Fill in the bracketed parts of the notice on the right and add it to your registration form.</span></li>
                 <li><span><strong>Collect only what you need.</strong> Email and phone are usually enough. Ask for NIC only if your venue already requires it.</span></li>
                 <li><span><strong>Add a &quot;release my seat&quot; link</strong> to reminder emails, and record those as <code>released_seat</code>.</span></li>
                 <li><span><strong>Keep a person in the loop.</strong> Use the tier to sort and to choose who gets a reminder call, not to reject automatically.</span></li>
-                <li><span><strong>Honour deletion requests</strong> with <code>/api/v1/forget</code>, and set a retention period for old events.</span></li>
+                <li><span><strong>Answer requests within 21 working days.</strong> Use <code>/api/v1/export</code> for a copy of someone&apos;s record and <code>/api/v1/forget</code> to delete it. Old events are deleted automatically after {RETENTION_TEXT}.</span></li>
+                <li><span><strong>Don&apos;t score under-16s.</strong> Leave them out of imports and scoring. See the privacy guide in the repository.</span></li>
               </ul>
             </div>
             <div className="consent">

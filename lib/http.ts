@@ -2,7 +2,7 @@ import type { z } from "zod";
 import { audit } from "@/lib/audit";
 import { authenticate, type Principal } from "@/lib/auth";
 import { limitRequest, limitRows } from "@/lib/ratelimit";
-import { NoIdentifierError } from "@/lib/service";
+import { ExpiredEventError, NoIdentifierError } from "@/lib/service";
 import { getStore, type Store } from "@/lib/store";
 
 // Shared plumbing for the JSON routes. Request bodies are never logged; errors
@@ -85,6 +85,9 @@ export function handler<S extends z.ZodType>(
       if (err instanceof HttpError) return done(json(err.body, err.status));
       if (err instanceof NoIdentifierError) {
         return done(json({ error: "no_valid_identifier", message: "Send at least one valid email, phone or nic.", invalid_identifiers: err.invalid }, 422));
+      }
+      if (err instanceof ExpiredEventError) {
+        return done(json({ error: "outside_retention", message: "event_date is older than the retention period.", kept_from: err.keptFrom }, 422));
       }
       console.error(`[${route}] ${(err as Error)?.name ?? "Error"}`);
       return done(json({ error: "internal_error" }, 500));
