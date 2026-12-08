@@ -46,6 +46,21 @@ curl -X POST https://your-host/api/v1/score \
 
 Each community key sees only its own community's history. Full request and response examples are on the website.
 
+### MCP
+
+The same key works with the MCP server at `/api/mcp` (streamable HTTP, stateless). Tools: `get_showup_score`, `score_applicants`, `record_attendance`, `export_person`, `forget_person`.
+
+```bash
+claude mcp add --transport http showupscore https://your-host/api/mcp \
+  --header "Authorization: Bearer $SHOWUP_API_KEY"
+```
+
+### Integrations
+
+- [Google Sheets script](integrations/google-sheets/README.md): score and record attendance from a sheet menu.
+- [Recipes](docs/integrations/README.md) for Bevy, Google Forms, Zapier, Make, n8n and "release my seat" links.
+- [Onboarding a chapter](docs/ONBOARDING.md): keys, rotation and the chapter checklist.
+
 ## Privacy
 
 - Emails, phones and NICs are normalised and stored only as HMAC-SHA256 hashes keyed by `SHOWUP_HASH_SECRET`. These are pseudonymised, so they are still personal data.
@@ -72,6 +87,7 @@ npm run dev                  # http://localhost:3000
 | `npm run typecheck` | TypeScript check. |
 | `npm run test:emulator` | Store tests against the Firestore emulator (needs the Firebase CLI and Java). |
 | `npm run keygen -- <community>` | Create a community API key and its hashed entry for `SHOWUP_API_KEYS`. |
+| `npm run import -- --help` | Import an event's attendance from CSV (Bevy, Google Forms or any sheet). See [docs/integrations/bevy.md](docs/integrations/bevy.md). |
 
 ### Configuration
 
@@ -96,7 +112,7 @@ npm run dev                  # http://localhost:3000
 
 ## Roadmap
 
-Planned work is tracked as GitHub milestones: launch, PDPA readiness, imports and integrations (Bevy, Google Sheets, MCP), then an organizer dashboard. See [ROADMAP.md](ROADMAP.md).
+Planned work is tracked as GitHub milestones. See [ROADMAP.md](ROADMAP.md).
 
 ## License
 

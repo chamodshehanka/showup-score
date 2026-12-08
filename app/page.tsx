@@ -128,10 +128,14 @@ docker run -p 3000:3000 \\
   -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/sa.json -v "$PWD/secrets:/secrets:ro" \\
   showupscore`;
 
-const IMPORT = `# columns: email, phone, nic, plus checked_in (yes/no) or outcome
+const IMPORT = `# one file with email/phone/nic and a check-in (yes/no) or outcome column
 SHOWUP_API_KEY=k_colombo_xxx npm run import -- --url ${BASE} \\
-  --file devfest-2025-selected.csv --event-id devfest-2025 --event-date 2025-11-29 \\
-  --checked-in-col checked_in`;
+  --file devfest-2025-selected.csv --event-id devfest-2025 --event-date 2025-11-29
+
+# or two Bevy exports: everyone selected, and everyone who checked in
+SHOWUP_API_KEY=k_colombo_xxx npm run import -- --url ${BASE} --preset bevy \\
+  --selected registrants.csv --attended checked-in.csv \\
+  --event-id devfest-2025 --event-date 2025-11-29 --dry-run`;
 
 export default function Home() {
   return (
@@ -341,7 +345,8 @@ export default function Home() {
           <div className="tools">
             <div className="tool"><code>score_applicants</code><span className="tag">read only</span><p>Batch scoring for a selection list, with counts per tier and a readable summary per row.</p></div>
             <div className="tool"><code>get_showup_score</code><span className="tag">read only</span><p>One applicant&apos;s probability, tier, confidence and history summary.</p></div>
-            <div className="tool"><code>record_attendance</code><span className="tag write">writes, idempotent</span><p>Record attended, no_show or released_seat after an event.</p></div>
+            <div className="tool"><code>record_attendance</code><span className="tag write">writes, idempotent</span><p>Record attended, no_show or released_seat for up to 1,000 people after an event.</p></div>
+            <div className="tool"><code>export_person</code><span className="tag">read only</span><p>Everything stored about one person, for access requests.</p></div>
             <div className="tool"><code>forget_person</code><span className="tag danger">destructive</span><p>Erase a person and their linked identifiers. Agents are instructed to confirm first.</p></div>
           </div>
           <CodeTabs
@@ -387,7 +392,7 @@ export default function Home() {
               </div>
               <h3 id="import" style={{ marginTop: 44 }}>Import past events</h3>
               <p className="note">
-                Export registrations from your form or ticketing tool with a check-in column, then load each event with the script below or the <a href="/admin/import">admin import page</a>. Only rows for people who were selected belong here.
+                Export registrations from Bevy, your form or ticketing tool, then load each event with the script below. It reads only the email, phone and NIC columns and the check-in value; names and other columns never leave your machine. Only people who were selected belong here. Recipes for Bevy, Google Sheets, Zapier, Make and n8n are in <a href={`${REPO}/tree/main/docs/integrations`}>docs/integrations</a>.
               </p>
               <CodeBox>{hl(IMPORT)}</CodeBox>
             </div>
