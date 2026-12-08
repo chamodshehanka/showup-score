@@ -2,6 +2,11 @@ import type { NextConfig } from "next";
 
 const dev = process.env.NODE_ENV !== "production";
 
+// GITHUB_PAGES=1 builds the marketing site only, as a static export served
+// under /<repo>. GitHub Pages cannot run the API or set response headers.
+const pages = process.env.GITHUB_PAGES === "1";
+const pagesBasePath = process.env.PAGES_BASE_PATH ?? "/showup-score";
+
 // Next.js injects inline bootstrap scripts, so script-src needs 'unsafe-inline'
 // (nonces would force every page to render dynamically). The site renders no
 // user content, and everything else is locked to this origin.
@@ -29,7 +34,18 @@ export const securityHeaders = [
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
 ];
 
-const nextConfig: NextConfig = {
+const pagesConfig: NextConfig = {
+  output: "export",
+  basePath: pagesBasePath,
+  trailingSlash: true,
+  images: { unoptimized: true },
+  poweredByHeader: false,
+  // The Pages workflow strips app/api, which breaks the tests' imports.
+  // CI type-checks the full tree separately.
+  typescript: { ignoreBuildErrors: true },
+};
+
+const serverConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   serverExternalPackages: ["firebase-admin"],
@@ -46,4 +62,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default pages ? pagesConfig : serverConfig;
