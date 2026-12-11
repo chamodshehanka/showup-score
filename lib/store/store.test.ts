@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { identify } from "@/lib/identity";
 import { MemoryStore } from "./memory";
-import { mergeEvents, type Store } from "./types";
+import { dropBefore, mergeEvents, type Store } from "./types";
 
 // Shared behaviour suite. Runs on the memory store always, and on Firestore
 // when FIRESTORE_EMULATOR_HOST is set (npm run test:emulator).
@@ -120,6 +120,51 @@ function suite(name: string, make: () => Promise<Store>) {
       }
     });
 
+    it("purges expired events and people left with none", async () => {
+      const s = await make();
+      const c = community();
+      // dates far in the past so a shared emulator holds nothing else this old
+      await s.recordOutcome(c, [...A_EMAIL, ...A_PHONE], ev("old1", "no_show", "1990-01-01"));
+      await s.recordOutcome(c, B_EMAIL, ev("old2", "attended", "1990-02-01"));
+      await s.recordOutcome(c, B_EMAIL, ev("new1", "attended", "2026-01-01"));
+      const r = await s.purgeBefore("1990-06-01");
+      expect(r.events).toBeGreaterThanOrEqual(2);
+      expect(r.people).toBeGreaterThanOrEqual(1);
+      for (const h of [A_EMAIL, A_PHONE]) expect((await s.lookup(c, h)).matched).toBe(false);
+      expect(Object.keys((await s.lookup(c, B_EMAIL)).events)).toEqual(["new1"]);
+      // a purged identifier starts fresh
+      expect((await s.recordOutcome(c, A_PHONE, ev("e9"))).created).toBe(true);
+    });
+
+    it("summarises outcomes per event, newest first", async () => {
+      const s = await make();
+      const c = community();
+      await s.recordOutcome(c, A_EMAIL, ev("e1", "attended", "2026-01-10"));
+      await s.recordOutcome(c, B_EMAIL, ev("e1", "no_show", "2026-01-10"));
+      await s.recordOutcome(c, A_EMAIL, ev("e2", "released_seat", "2026-03-01"));
+      expect(await s.summary(c)).toEqual({
+        people: 2,
+        events: [
+          { eventId: "e2", eventDate: "2026-03-01", attended: 0, no_show: 0, released_seat: 1 },
+          { eventId: "e1", eventDate: "2026-01-10", attended: 1, no_show: 1, released_seat: 0 },
+        ],
+      });
+      expect(await s.summary(community())).toEqual({ people: 0, events: [] });
+    });
+
+    it("logs and updates data requests per community", async () => {
+      const s = await make();
+      const c = community();
+      const a = await s.addRequest(c, { kind: "access", receivedOn: "2026-12-01", dueOn: "2026-12-30", note: "ticket 12", createdBy: "abc" });
+      const b = await s.addRequest(c, { kind: "deletion", receivedOn: "2026-12-02", dueOn: "2026-12-31", note: "", createdBy: "abc" });
+      expect(a).toMatchObject({ kind: "access", status: "open", note: "ticket 12" });
+      expect((await s.listRequests(c)).map((r) => r.id)).toEqual([b.id, a.id]);
+      expect(await s.updateRequest(c, a.id, { status: "done", closedOn: "2026-12-05" })).toMatchObject({ id: a.id, status: "done", closedOn: "2026-12-05", kind: "access" });
+      expect((await s.listRequests(c)).find((r) => r.id === a.id)?.status).toBe("done");
+      expect(await s.updateRequest(community(), a.id, { status: "done" })).toBeNull();
+      expect(await s.listRequests(community())).toEqual([]);
+    });
+
     it("rejects malformed community ids", async () => {
       const s = await make();
       await expect(s.lookup("../other", A_EMAIL)).rejects.toThrow(/community/);
@@ -143,5 +188,13 @@ describe("mergeEvents", () => {
     const b = { x: { outcome: "attended" as const, eventDate: "2026-01-01", updatedAt: 5 }, y: { outcome: "attended" as const, eventDate: "2026-01-02", updatedAt: 1 } };
     expect(mergeEvents(a, b)).toEqual({ x: a.x, y: b.y });
     expect(mergeEvents(a, { x: { ...b.x, updatedAt: 6 } }).x.outcome).toBe("attended");
+  });
+});
+
+describe("dropBefore", () => {
+  it("keeps events on or after the cutoff", () => {
+    const e = (d: string) => ({ outcome: "attended" as const, eventDate: d, updatedAt: 1 });
+    expect(dropBefore({ a: e("2020-01-01"), b: e("2023-12-09"), c: e("2024-01-01") }, "2023-12-09"))
+      .toEqual({ kept: { b: e("2023-12-09"), c: e("2024-01-01") }, dropped: 1 });
   });
 });

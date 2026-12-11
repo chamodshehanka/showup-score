@@ -40,6 +40,95 @@ export interface Store {
   recordOutcome(community: string, hashes: string[], record: AttendanceRecord): Promise<RecordResult>;
   /** Delete every matched person and all identifiers linked to them. */
   forget(community: string, hashes: string[]): Promise<{ deleted: boolean }>;
+  /**
+   * Retention: across every community, delete events dated before `cutoff`
+   * (YYYY-MM-DD). People left with no events are deleted with their identifiers.
+   */
+  purgeBefore(cutoff: string): Promise<PurgeResult>;
+  /** Per-event outcome counts for the dashboard. Reads every person in the community. */
+  summary(community: string): Promise<CommunitySummary>;
+  /** Access, correction and deletion requests, newest first. Never holds identifiers. */
+  listRequests(community: string): Promise<DataRequest[]>;
+  addRequest(community: string, request: NewDataRequest): Promise<DataRequest>;
+  /** Returns null when no request has that id in this community. */
+  updateRequest(community: string, id: string, patch: DataRequestPatch): Promise<DataRequest | null>;
+}
+
+export interface EventSummary {
+  eventId: string;
+  eventDate: string;
+  attended: number;
+  no_show: number;
+  released_seat: number;
+}
+
+export interface CommunitySummary {
+  people: number;
+  /** newest first */
+  events: EventSummary[];
+}
+
+export type RequestKind = "access" | "correction" | "deletion";
+export type RequestStatus = "open" | "done" | "refused";
+export const REQUEST_KINDS: readonly RequestKind[] = ["access", "correction", "deletion"];
+export const REQUEST_STATUSES: readonly RequestStatus[] = ["open", "done", "refused"];
+
+/**
+ * A data-subject request, tracked against the 21-working-day deadline (PDPA s.17).
+ * `note` is the organizer's own reference (for example a ticket number), never
+ * the requester's email, phone or NIC.
+ */
+export interface DataRequest {
+  id: string;
+  kind: RequestKind;
+  status: RequestStatus;
+  /** YYYY-MM-DD */
+  receivedOn: string;
+  /** YYYY-MM-DD */
+  dueOn: string;
+  closedOn?: string;
+  note: string;
+  /** short digest of the organizer who logged it */
+  createdBy: string;
+  createdAt: number;
+}
+
+export type NewDataRequest = Omit<DataRequest, "id" | "createdAt" | "closedOn" | "status">;
+export type DataRequestPatch = Partial<Pick<DataRequest, "status" | "closedOn" | "note">>;
+
+/** Fold one person's events into per-event counts. */
+export function addToSummary(byEvent: Map<string, EventSummary>, events: EventMap): void {
+  for (const [eventId, ev] of Object.entries(events)) {
+    let s = byEvent.get(eventId);
+    if (!s) {
+      s = { eventId, eventDate: ev.eventDate, attended: 0, no_show: 0, released_seat: 0 };
+      byEvent.set(eventId, s);
+    }
+    if (ev.eventDate > s.eventDate) s.eventDate = ev.eventDate;
+    s[ev.outcome]++;
+  }
+}
+
+export function sortSummary(byEvent: Map<string, EventSummary>): EventSummary[] {
+  return [...byEvent.values()].sort((a, b) => b.eventDate.localeCompare(a.eventDate) || a.eventId.localeCompare(b.eventId));
+}
+
+export interface PurgeResult {
+  /** events deleted */
+  events: number;
+  /** people deleted because nothing was left */
+  people: number;
+}
+
+/** Split an event map into the events kept and the number dropped. */
+export function dropBefore(events: EventMap, cutoff: string): { kept: EventMap; dropped: number } {
+  const kept: EventMap = {};
+  let dropped = 0;
+  for (const [id, ev] of Object.entries(events)) {
+    if (ev.eventDate < cutoff) dropped++;
+    else kept[id] = ev;
+  }
+  return { kept, dropped };
 }
 
 export const COMMUNITY_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;

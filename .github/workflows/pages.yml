@@ -28,8 +28,8 @@ jobs:
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
         id: pages
       - run: npm ci
-      - name: Drop route handlers, which a static export cannot serve
-        run: rm -rf app/api
+      - name: Drop server-only routes (API, dashboard), which a static export cannot serve
+        run: rm -rf app/api app/dashboard
       - run: npm run build
         env:
           GITHUB_PAGES: "1"

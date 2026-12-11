@@ -2,6 +2,8 @@
 # Create the secrets once:
 #   firebase apphosting:secrets:set showup-hash-secret   (value: openssl rand -hex 32)
 #   firebase apphosting:secrets:set showup-api-keys      (value: sha256:<hex>:gdg-colombo,... from npm run keygen)
+#   firebase apphosting:secrets:set showup-admins        (value: lead@example.org:gdg-colombo,... organizers who may sign in)
+#   firebase apphosting:secrets:set showup-cron-secret   (value: openssl rand -hex 32; also a GitHub secret for retention.yml)
 
 runConfig:
   minInstances: 0
@@ -13,7 +15,21 @@ env:
     secret: showup-hash-secret
   - variable: SHOWUP_API_KEYS
     secret: showup-api-keys
+  - variable: SHOWUP_CRON_SECRET
+    secret: showup-cron-secret
+  - variable: SHOWUP_ADMINS
+    secret: showup-admins
   - variable: SHOWUP_STORE
     value: firestore
   - variable: SHOWUP_HALF_LIFE_DAYS
     value: "365"
+  - variable: SHOWUP_RETENTION_DAYS
+    value: "1095"
+  # Dashboard sign-in. Web app config from the Firebase console; public by design.
+  # Needed at build time too, for the sign-in page and its Content-Security-Policy.
+  - variable: NEXT_PUBLIC_FIREBASE_API_KEY
+    value: "replace-with-web-api-key"
+  - variable: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+    value: "your-project.firebaseapp.com"
+  - variable: NEXT_PUBLIC_FIREBASE_PROJECT_ID
+    value: "your-project"
